@@ -102,6 +102,25 @@ pub fn names() -> impl Iterator<Item = &'static str> {
     FILES.iter().map(|(name, _)| *name)
 }
 
+/// The built-in look corresponding to a Fujifilm RAW's recorded simulation.
+pub fn as_shot_name(m: &Metadata) -> Option<&'static str> {
+    if !m.make.trim().eq_ignore_ascii_case("Fujifilm") {
+        return None;
+    }
+    let style = m.camera_look.as_deref()?;
+    // The maker note labels use "Pro Neg. Std" and "Acros + R",
+    // while the built-in profile labels use "Pro Neg Std" and "Acros +R".
+    fn key(name: &str) -> impl Iterator<Item = u8> + '_ {
+        name.bytes()
+            .filter(|byte| !matches!(byte, b' ' | b'.'))
+            .map(|byte| byte.to_ascii_lowercase())
+    }
+    names().find(|name| {
+        name.strip_suffix("-ish")
+            .is_some_and(|label| key(label).eq(key(style)))
+    })
+}
+
 fn parsed() -> &'static [LookFile] {
     static LOOKS: OnceLock<Vec<LookFile>> = OnceLock::new();
     LOOKS.get_or_init(|| {

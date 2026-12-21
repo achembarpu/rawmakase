@@ -56,7 +56,7 @@ Adobe doesn't document how each setting scales, and Camera Raw offers the slider
 
 Preferences › Profiles & Presets › Raw Defaults works like Lightroom Classic's Preferences › Presets › Raw Defaults. The Master choice is one of:
 
-- **Adobe Default** (out of the box): Adobe Color, else Adobe Standard, else a DNG's embedded profile, else RAWmakase Color, with the camera's own white balance and lens defaults.
+- **Adobe Default** (out of the box): Adobe Color, else Adobe Standard, else a DNG's embedded profile. Fujifilm RAWs otherwise start from the built-in [Fuji-ish profile](lightroom-profiles.md#fuji-ish-film-looks) for their recorded film simulation when available. Photos without a matching simulation start from RAWmakase Color when it fits. The camera's white balance and lens defaults still apply.
 - **Camera Settings**: the same, with the camera-matching profile for the camera's standard look (Camera Standard; Camera PROVIA/Standard on Fujifilm) from the profiles imported into RAWmakase. Camera Settings itself always uses the camera's standard profile; to map specific in-camera picture styles to profiles or presets, use the **Picture Style** rules below. Nothing is read from Lightroom or Camera Raw; without that profile imported for the camera, the photo gets Adobe Default and the status line says so.
 - **RAWmakase Default**: the same, with RAWmakase Color wherever it fits the camera, even when Adobe profiles are imported.
 - **Any Develop preset**, applied over Adobe Default as a click in the Presets panel would be.

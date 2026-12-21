@@ -47,8 +47,8 @@ impl std::fmt::Debug for RawDefaults {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DefaultChoice {
-    /// Lightroom's Adobe Default: Adobe Color, else Adobe Standard, else the
-    /// DNG's own profile, else RAWmakase Color.
+    /// Adobe Color, Adobe Standard, the DNG's own profile, the recorded
+    /// Fujifilm simulation when available, or RAWmakase Color.
     #[default]
     Adobe,
     /// The same settings with RAWmakase Color wherever it fits the camera.
@@ -488,12 +488,32 @@ impl DevelopDefaults {
         profiles: &[Arc<CameraProfile>],
     ) -> Result<Resolved, String> {
         let adobe = || Recipe::with_profiles(m, profiles);
+        let use_profile = |mut recipe: Recipe, profile: Arc<CameraProfile>| {
+            recipe.profile = Some(profile);
+            recipe.profile_amount = 1.;
+            recipe.use_camera_baseline(m);
+            recipe.reset_white_balance(m);
+            recipe.effects.monochrome = is_monochrome(recipe.profile.as_deref());
+            recipe
+        };
         match choice {
-            DefaultChoice::Adobe => Ok(Resolved {
-                recipe: adobe(),
-                name: choice.label(),
-                note: None,
-            }),
+            DefaultChoice::Adobe => {
+                let mut recipe = adobe();
+                if recipe
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| p.name == crate::camera_profiles::open::COLOR)
+                    && let Some(name) = crate::camera_profiles::film_looks::as_shot_name(m)
+                    && let Some(profile) = resolve_default_profile(name, None, m, profiles)
+                {
+                    recipe = use_profile(recipe, profile);
+                }
+                Ok(Resolved {
+                    recipe,
+                    name: choice.label(),
+                    note: None,
+                })
+            }
             DefaultChoice::Rawmakase => Ok(Resolved {
                 recipe: Recipe::with_profile_preference(m, profiles, ProfilePreference::Rawmakase),
                 name: choice.label(),
@@ -520,15 +540,10 @@ impl DevelopDefaults {
                         camera_name(m)
                     ));
                 };
-                let mut r = adobe();
-                r.profile = Some(p.clone());
-                r.profile_amount = 1.;
-                r.use_camera_baseline(m);
-                r.reset_white_balance(m);
-                r.effects.monochrome = is_monochrome(Some(&p));
+                let name = p.name.clone();
                 Ok(Resolved {
-                    recipe: r,
-                    name: p.name.clone(),
+                    recipe: use_profile(adobe(), p),
+                    name,
                     note: None,
                 })
             }
@@ -741,6 +756,41 @@ mod tests {
             .map(Arc::new)
             .collect()
     }
+
+    #[test]
+    fn generic_default_uses_the_recorded_fujifilm_simulation() {
+        let defaults = DevelopDefaults::default();
+        let mut m = x100f();
+        m.camera_look = Some("Acros + R".into());
+        let built_in = crate::camera_profiles::listed_from(&[], &m).profiles;
+        let resolved = defaults.resolve(&m, &built_in);
+        assert_eq!(
+            resolved.recipe.profile.as_ref().unwrap().name,
+            "Acros +R-ish"
+        );
+        assert!(!resolved.recipe.effects.monochrome);
+
+        let mut installed = built_in.clone();
+        installed.extend(profiles(&m));
+        let resolved = defaults.resolve(&m, &installed);
+        assert_eq!(
+            resolved.recipe.profile.as_ref().unwrap().name,
+            "Adobe Color"
+        );
+
+        m.camera_look = Some("Unknown simulation".into());
+        let resolved = defaults.resolve(&m, &built_in);
+        assert_eq!(resolved.recipe.profile.as_ref().unwrap().name, open::COLOR);
+
+        let foreign = Metadata {
+            camera_look: Some("Acros + R".into()),
+            ..other_camera()
+        };
+        let built_in = crate::camera_profiles::listed_from(&[], &foreign).profiles;
+        let resolved = defaults.resolve(&foreign, &built_in);
+        assert_eq!(resolved.recipe.profile.as_ref().unwrap().name, open::COLOR);
+    }
+
     fn preset_choice(id: &str) -> DefaultChoice {
         DefaultChoice::Preset {
             id: id.into(),

@@ -104,6 +104,8 @@ pub fn identity_with_options(
     record.local.hash(&mut h);
     record.lightroom().hash(&mut h);
     if record.recipe.is_none() && record.lightroom().is_none() {
+        // Development builds can change the default policy without a new release.
+        "fujifilm-as-shot-fallback".hash(&mut h);
         format!("{defaults:?}").hash(&mut h);
         // Which profile a default picks, and a photo without color data's fitted
         // look, depend on the profile library.
@@ -1146,6 +1148,27 @@ pub struct Queued {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_from_before_the_as_shot_fallback_is_stale() {
+        let record = EditRecord::default();
+        let defaults = DevelopDefaults::default();
+        let demosaic = Demosaic::Rawmakase;
+        let mut old = DefaultHasher::new();
+        "preview-identity-1".hash(&mut old);
+        record.recipe.hash(&mut old);
+        record.local.hash(&mut old);
+        record.lightroom().hash(&mut old);
+        format!("{defaults:?}").hash(&mut old);
+        "".hash(&mut old);
+        rawmakase_export::build_info::SOFTWARE.hash(&mut old);
+        format!("{demosaic:?}").hash(&mut old);
+        crate::raw::developed().hash(&mut old);
+        assert_ne!(
+            format!("{:016x}", old.finish()),
+            identity(&record, &defaults, "", demosaic)
+        );
+    }
 
     /// A refresh that finds every photo's preview already current and queues none
     /// starts no build, so a finished build's failures stay listed until

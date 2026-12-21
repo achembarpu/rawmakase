@@ -25,8 +25,8 @@ pub struct RawDefaults {
 /// What a photo starts from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum DefaultChoice {
-    /// Lightroom's Adobe Default: Adobe Color, else Adobe Standard, else the
-    /// DNG's own profile, else RAWmakase Color.
+    /// Adobe Color, Adobe Standard, the DNG's own profile, the recorded
+    /// Fujifilm simulation when available, or RAWmakase Color.
     #[default]
     Adobe,
     /// The same settings with RAWmakase Color wherever it fits the camera.
