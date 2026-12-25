@@ -18,7 +18,7 @@ Only the tiles on screen, and a row above and below, are rendered, so a library 
 
 **Import Presets…** accepts Lightroom XMP and legacy Develop templates, Capture
 One styles and style packs, ICC/ICM looks, Cube, HaldCLUT PNG, SPI3D, uniformly
-spaced 3DL, and ZIP packs. Use **Import Folder…** for a Photomator `.adjustments`
+spaced 3DL, and ZIP packs, including ZIPs containing Capture One style packs. Use **Import Folder…** for a Photomator `.adjustments`
 collection, or select a ZIP containing its collection directory. Selecting a DNG
 individually copies reusable Develop controls from its embedded XMP. Folder
 imports pass over DNG photos and unrelated PNGs. Legacy templates are read as

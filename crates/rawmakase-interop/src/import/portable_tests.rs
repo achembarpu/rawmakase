@@ -118,7 +118,12 @@ fn capture_one_styles_share_an_icc_and_keep_native_grain() {
             ("film/Fixture.icc", &icc),
         ],
     );
-    let summary = import(ImportKind::Presets, &[pack], &to, &library, &|_| {});
+    let wrapped = tmp.path().join("Style pack.zip");
+    archive(
+        &wrapped,
+        &[("Grain.costylepack", &std::fs::read(&pack).unwrap())],
+    );
+    let summary = import(ImportKind::Presets, &[wrapped], &to, &library, &|_| {});
     assert_eq!(
         (summary.imported, summary.profiles, summary.failures()),
         (2, 1, 0),

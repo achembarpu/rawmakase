@@ -606,7 +606,20 @@ fn import_presets(
                 Ok(staging) => {
                     let folder = staging.path().join(index.to_string());
                     let members = portable::expand(file, &folder, &mut budget, &mut summary);
-                    sources.extend(members);
+                    for (member_index, member) in members.into_iter().enumerate() {
+                        if portable::extension(&member.path) == "costylepack" {
+                            let nested =
+                                staging.path().join(format!("{index}-pack-{member_index}"));
+                            sources.extend(portable::expand(
+                                &member,
+                                &nested,
+                                &mut budget,
+                                &mut summary,
+                            ));
+                        } else {
+                            sources.push(member);
+                        }
+                    }
                 }
                 Err(error) => summary.fail(
                     &file.path,

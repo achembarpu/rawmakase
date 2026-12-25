@@ -34,7 +34,7 @@ pub(super) fn extension(path: &Path) -> String {
 }
 
 /// Expand only the archive's supported files into a private directory. A pack
-/// occupies one level of intake, so another archive inside it is never opened.
+/// may contain Capture One packs, which are expanded under the same byte budget.
 pub(super) fn expand(
     archive: &Found,
     staged: &Path,
@@ -73,14 +73,14 @@ pub(super) fn expand(
             } else {
                 (EXTENSIONS.contains(&ext.as_str())
                     || (ext == "plist" && name.ancestors().any(|p| extension(p) == "adjustments")))
-                    && !matches!(ext.as_str(), "zip" | "costylepack")
+                    && !matches!(ext.as_str(), "zip" | "dng")
             };
             if !wanted {
                 continue;
             }
-            let limit = ENTRY_BYTES.min(*remaining);
+            let size = entry.size();
             ensure!(
-                entry.size() <= limit,
+                size <= ENTRY_BYTES.min(*remaining),
                 "Preset archive exceeds its extraction limit"
             );
             let target = folder.join(&name);
@@ -100,9 +100,10 @@ pub(super) fn expand(
                 }
                 Err(error) => return Err(error.into()),
             };
-            let copied = io::copy(&mut (&mut entry).take(limit + 1), &mut out);
+            *remaining -= size;
+            let copied = io::copy(&mut (&mut entry).take(size + 1), &mut out);
             match copied {
-                Ok(bytes) if bytes <= limit => *remaining -= bytes,
+                Ok(bytes) if bytes == size => {}
                 result => {
                     drop(out);
                     fs::remove_file(&target)?;
