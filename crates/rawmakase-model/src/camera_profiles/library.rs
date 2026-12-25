@@ -270,12 +270,6 @@ impl ProfileSnapshot {
     /// Profiles and menu groups matching `m`, resolved solely from this
     /// in-memory snapshot without touching disk.
     pub fn listed(&self, m: &Metadata) -> Listed {
-        if m.is_rendered() {
-            return Listed {
-                profiles: vec![Arc::new(CameraProfile::embedded(m))],
-                ..Listed::default()
-            };
-        }
         let dcps = self
             .inner
             .dcps
@@ -683,10 +677,30 @@ fn compose_listed<'a>(
     catalogue: &Catalogue,
 ) -> Listed {
     if m.is_rendered() {
-        return Listed {
-            profiles: vec![Arc::new(CameraProfile::embedded(m))],
+        let base = Arc::new(CameraProfile::embedded(m));
+        let mut listed = Listed {
+            profiles: vec![base.clone()],
             ..Listed::default()
         };
+        for (look, path) in looks.into_iter().flatten() {
+            if !look.fits_rendered() || super::community::reserved_in(catalogue, &look.name) {
+                continue;
+            }
+            match look.compose_over_embedded(&base) {
+                Ok(profile) if !listed.profiles.iter().any(|old| old.name == profile.name) => {
+                    if let Some(look_data) = &profile.enhanced {
+                        listed
+                            .groups
+                            .insert(&profile.name, &look_data.uuid, &look.group);
+                    }
+                    listed.profiles.push(Arc::new(profile));
+                }
+                Ok(_) => {}
+                Err(error) => listed.errors.push(format!("{}: {error:#}", path.display())),
+            }
+        }
+        listed.profiles[1..].sort_by(|a, b| a.name.cmp(&b.name));
+        return listed;
     }
     let mut profiles = Vec::new();
     let mut groups = Groups::default();
@@ -806,12 +820,6 @@ fn compose_listed<'a>(
 }
 
 fn listed_in(dirs: &[PathBuf], m: &Metadata, cameras: &Cameras) -> Listed {
-    if m.is_rendered() {
-        return Listed {
-            profiles: vec![Arc::new(CameraProfile::embedded(m))],
-            ..Listed::default()
-        };
-    }
     let mut errors = Vec::new();
     let mut files = Vec::new();
     for dir in dirs {
@@ -827,9 +835,10 @@ fn listed_in(dirs: &[PathBuf], m: &Metadata, cameras: &Cameras) -> Listed {
             look_paths.push(path);
             continue;
         }
-        if !path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("dcp"))
+        if m.is_rendered()
+            || !path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("dcp"))
         {
             continue;
         }
@@ -1101,6 +1110,32 @@ pub(super) fn import_into(
     destination: &Path,
     space: LutSpace,
 ) -> Result<Vec<ImportedProfile>> {
+    import_profile_inputs(paths, destination, space, None)
+}
+
+/// Installs a sampled display-referred transform as a normal look profile.
+/// `source` supplies the name and group. The samples are red-fastest RGB
+/// triplets on a uniform grid spanning `domain`.
+pub fn import_sampled_lut(
+    source: &Path,
+    size: usize,
+    domain: [[f32; 3]; 2],
+    samples: Vec<[f32; 3]>,
+    destination: &Path,
+    space: LutSpace,
+) -> Result<ImportedProfile> {
+    let sampled = cube_look::sampled(size, domain, samples)?;
+    import_profile_inputs(&[source.to_owned()], destination, space, Some(sampled))?
+        .pop()
+        .ok_or_else(|| anyhow::anyhow!("No look was imported"))
+}
+
+fn import_profile_inputs(
+    paths: &[PathBuf],
+    destination: &Path,
+    space: LutSpace,
+    mut sampled: Option<cube_look::Lut>,
+) -> Result<Vec<ImportedProfile>> {
     use anyhow::Context;
     use std::io::Write;
     ensure!(
@@ -1153,6 +1188,10 @@ pub(super) fn import_into(
     }
     let mut cubes = Vec::new();
     for path in paths {
+        if let Some(lut) = sampled.take() {
+            cubes.push((path, lut));
+            continue;
+        }
         let ext = path
             .extension()
             .and_then(|v| v.to_str())
@@ -1171,7 +1210,9 @@ pub(super) fn import_into(
         );
         let bytes = std::fs::read(path)?;
         if let Some(format) = lut {
-            cubes.push((path, bytes, format));
+            let lut =
+                cube_look::read(&bytes, format).with_context(|| path.display().to_string())?;
+            cubes.push((path, lut));
             continue;
         }
         if ext == "dcp" {
@@ -1243,11 +1284,9 @@ pub(super) fn import_into(
     }
     // Cubes last, so their names avoid every other profile's in this import.
     let mut imported = Vec::new();
-    for (path, bytes, format) in cubes {
+    for (path, lut) in cubes {
         let file = path.file_name().unwrap_or_default().to_string_lossy();
-        let converted = cube_look::read(&bytes, format)
-            .and_then(|lut| cube_look::convert_lut(&lut, space))
-            .with_context(|| format!("{file}"))?;
+        let converted = cube_look::convert_lut(&lut, space).with_context(|| format!("{file}"))?;
         let (stem, group) = cube_look::stem_and_group(path)?;
         let report = |name: String, already| CubeImport {
             name,

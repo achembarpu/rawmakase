@@ -1425,7 +1425,7 @@ pub fn table_bytes(text: &str) -> Result<Vec<u8>> {
 pub use library::{
     CubeImport, Groups, Imported, ImportedProfile, Listed, MenuEntry, ProfileLibrary,
     ProfileSnapshot, adobe_folder, adobe_folders, builtin, compose_look, found_hald,
-    import_into_dir, import_readable, read_lut,
+    import_into_dir, import_readable, import_sampled_lut, read_lut,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use library::{listed_from, listed_from_with};

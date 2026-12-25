@@ -8,6 +8,13 @@
 //! is the thread: an import blocks until it is done, saying what it is doing
 //! through a callback. The desktop runs it as a task and shows that in its
 //! status line; `rawmakase import-profiles` waits for it.
+mod develop_source;
+mod lut_sources;
+mod photomator;
+mod portable;
+#[cfg(test)]
+mod portable_tests;
+
 use crate::camera_profiles::LutSpace;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
@@ -30,7 +37,7 @@ impl ImportKind {
             Self::CameraProfiles => &["dcp", "xmp", "cube", "png"],
             Self::Luts(_) => &["cube", "png"],
             Self::LensProfiles => &["lcp"],
-            Self::Presets => &["xmp"],
+            Self::Presets => portable::EXTENSIONS,
         }
     }
     pub fn noun(self, count: usize) -> &'static str {
@@ -51,7 +58,7 @@ impl ImportKind {
             Self::CameraProfiles => ("Camera profiles and LUTs", &["dcp", "xmp", "cube", "png"]),
             Self::Luts(_) => ("LUTs (.cube, HaldCLUT .png)", &["cube", "png"]),
             Self::LensProfiles => ("Adobe lens profiles", &["lcp"]),
-            Self::Presets => ("Lightroom presets", &["xmp"]),
+            Self::Presets => ("Presets and looks", self.extensions()),
         }
     }
 }
@@ -73,6 +80,12 @@ pub fn find_files(dir: &Path, extensions: &[&str], skip: &[&str]) -> Vec<PathBuf
             }
             // Follows links, so the depth limit also stops link cycles.
             if path.is_dir() {
+                if extensions.contains(&"adjustments")
+                    && portable::extension(&path) == "adjustments"
+                {
+                    out.push(path);
+                    continue;
+                }
                 if depth < 12 && name != "__MACOSX" && !skip.contains(&name.as_ref()) {
                     walk(&path, extensions, skip, depth + 1, out);
                 }
@@ -122,7 +135,9 @@ fn gather(kind: ImportKind, picks: &[PathBuf]) -> Vec<Found> {
     };
     let mut found = Vec::new();
     for pick in picks {
-        if pick.is_dir() {
+        if pick.is_dir()
+            && !(kind == ImportKind::Presets && portable::extension(pick) == "adjustments")
+        {
             let root = pick.file_name().map(PathBuf::from).unwrap_or_default();
             for path in find_files(pick, kind.extensions(), skip) {
                 let parent = path.parent().unwrap_or(Path::new(""));
@@ -164,6 +179,8 @@ pub struct Summary {
     pub without_base: usize,
     /// Files that couldn't be imported, with the reason.
     pub failed: Vec<(PathBuf, String)>,
+    /// Import approximations and settings the destination cannot represent.
+    pub notes: Vec<(PathBuf, String)>,
     /// What became of each LUT: its look's name and how faithfully it holds the
     /// LUT.
     pub cubes: Vec<(PathBuf, crate::camera_profiles::CubeImport)>,
@@ -177,6 +194,7 @@ impl Summary {
             already: 0,
             without_base: 0,
             failed: Vec::new(),
+            notes: Vec::new(),
             cubes: Vec::new(),
         }
     }
@@ -241,6 +259,7 @@ impl Summary {
             .failed
             .iter()
             .map(|(path, reason)| line(path, reason))
+            .chain(self.notes.iter().map(|(path, note)| line(path, note)))
             .chain(noted.map(|(path, cube)| line(path, cube)))
             .collect();
         let mut lines: Vec<String> = all.iter().take(limit).cloned().collect();
@@ -259,6 +278,7 @@ impl Summary {
             .iter()
             .map(|(path, cube)| line(path, cube))
             .chain(self.failed.iter().map(|(path, reason)| line(path, reason)))
+            .chain(self.notes.iter().map(|(path, note)| line(path, note)))
             .collect()
     }
     /// Files that couldn't be imported.
@@ -562,27 +582,86 @@ fn import_presets(
         .map(|bytes| content_hash(&bytes))
         .collect();
     let mut looks = Vec::new();
-    for (i, file) in found.iter().enumerate() {
-        report(progress, i, found.len(), "presets");
-        // Read up to the profile import's limit, as the file may be a look.
-        let text = match std::fs::metadata(&file.path) {
-            Ok(m) if m.len() > PROFILE_LIMIT => {
-                summary.fail(&file.path, "too large");
-                continue;
-            }
-            _ => match std::fs::read_to_string(&file.path) {
-                Ok(text) => text,
-                Err(_) => {
-                    summary.fail(&file.path, "unreadable");
-                    continue;
+    let mut sources = Vec::new();
+    let staging = tempfile::tempdir();
+    let mut budget = portable::ARCHIVE_BYTES;
+    for (index, file) in found.iter().enumerate() {
+        if matches!(
+            portable::extension(&file.path).as_str(),
+            "zip" | "costylepack"
+        ) {
+            match &staging {
+                Ok(staging) => {
+                    let folder = staging.path().join(index.to_string());
+                    let members = portable::expand(file, &folder, &mut budget, &mut summary);
+                    sources.extend(members);
                 }
-            },
-        };
-        // Looks are profiles, never presets, wherever they lie.
-        if is_look(&text) {
-            looks.push(file.clone());
+                Err(error) => summary.fail(
+                    &file.path,
+                    format!("Could not stage preset archive: {error}"),
+                ),
+            }
+        } else {
+            sources.push(file.clone());
+        }
+    }
+    let sources: Vec<_> = sources
+        .into_iter()
+        .flat_map(|file| {
+            if portable::extension(&file.path) == "adjustments" {
+                photomator::expand(&file, &mut summary)
+            } else {
+                vec![file]
+            }
+        })
+        .collect();
+    let style_profiles = portable::style_profiles(&sources);
+    for (i, file) in sources.iter().enumerate() {
+        report(progress, i, sources.len(), "presets");
+        let ext = portable::extension(&file.path);
+        if !file.chosen && ext == "dng" {
             continue;
         }
+        if !file.chosen
+            && matches!(ext.as_str(), "icc" | "icm")
+            && style_profiles.contains(&file.path)
+        {
+            continue;
+        }
+        let (name, text) = if ext != "xmp" {
+            match portable::preset(file, profiles, &mut summary) {
+                Ok(Some((name, text))) => (OsString::from(name), text),
+                Ok(None) => continue,
+                Err(error) => {
+                    summary.fail(&file.path, format!("{error:#}"));
+                    continue;
+                }
+            }
+        } else {
+            // Read up to the profile import's limit, as the file may be a look.
+            let text = match std::fs::metadata(&file.path) {
+                Ok(m) if m.len() > PROFILE_LIMIT => {
+                    summary.fail(&file.path, "too large");
+                    continue;
+                }
+                _ => match std::fs::read_to_string(&file.path) {
+                    Ok(text) => text,
+                    Err(_) => {
+                        summary.fail(&file.path, "unreadable");
+                        continue;
+                    }
+                },
+            };
+            // Looks are profiles, never presets, wherever they lie.
+            if is_look(&text) {
+                looks.push(file.clone());
+                continue;
+            }
+            (
+                file.path.file_name().unwrap_or_default().to_os_string(),
+                text,
+            )
+        };
         if text.len() >= 8_000_000 {
             summary.fail(&file.path, "too large");
             continue;
@@ -592,7 +671,7 @@ fn import_presets(
             summary.already += 1;
             continue;
         }
-        match crate::xmp::parse(&file.path, &text) {
+        match crate::xmp::parse(Path::new(&name), &text) {
             // Photo sidecars sit next to RAW files; they aren't presets.
             Ok(preset) if preset.photo_settings && !file.chosen => continue,
             Ok(_) => {}
@@ -604,8 +683,11 @@ fn import_presets(
         let dir = root.join("Imported").join(&file.folder);
         let written = (|| -> anyhow::Result<()> {
             std::fs::create_dir_all(&dir)?;
-            let stem = file.path.file_stem().unwrap_or_default().to_string_lossy();
-            let mut target = dir.join(file.path.file_name().unwrap_or_default());
+            let stem = Path::new(&name)
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy();
+            let mut target = dir.join(&name);
             let mut n = 2;
             while target.exists() {
                 target = dir.join(format!("{stem} {n}.xmp"));

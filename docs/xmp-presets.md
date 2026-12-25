@@ -1,6 +1,6 @@
 # XMP presets
 
-The left Presets pane groups installed presets, searches names/groups, remembers favorites, and shows unavailable entries dimmed with an explanation on hover. The optional “Compatible only” filter hides entries that cannot be applied to the current camera. Hover for a temporary preview; click to apply as one undo step. Previewing does not save edits. In the Library, Quick Develop's **Saved Preset…** chooser (searchable, favorites first, then the panel's groups) applies a preset at 100% to every selected photo, the active and open ones included, as clicking it in Develop would apply it to each: one shared function (`presets::apply_to_photo`) works out each photo's edit, the photo is decoded only when the preset has Auto settings or Upright to measure, and the batch is one transaction and one Undo ("Apply Preset: name"; each photo's History step is "Preset" as in Develop). As in Lightroom, the Library has no Presets panel. Import accepts individual XMP files; the supplied archive has already been imported with its directory structure preserved. As Lightroom Classic's Import Develop Profiles and Presets does, a preset import (chosen files or a folder) also imports the look profiles (`crs:PresetType="Look"` XMPs) among them into the profile library, as **Import profiles…** would, since packs ship them beside the presets that use them; the status line counts them ("Imported 1 preset · 1 profile"), and the presets that name them are available at once.
+The left Presets pane groups installed presets, searches names/groups, remembers favorites, and shows unavailable entries dimmed with an explanation on hover. The optional “Compatible only” filter hides entries that cannot be applied to the current camera. Hover for a temporary preview; click to apply as one undo step. Previewing does not save edits. In the Library, Quick Develop's **Saved Preset…** chooser (searchable, favorites first, then the panel's groups) applies a preset at 100% to every selected photo, the active and open ones included, as clicking it in Develop would apply it to each: one shared function (`presets::apply_to_photo`) works out each photo's edit, the photo is decoded only when the preset has Auto settings or Upright to measure, and the batch is one transaction and one Undo ("Apply Preset: name"; each photo's History step is "Preset" as in Develop). As in Lightroom, the Library has no Presets panel. Import accepts individual XMP files and preserves the directory structure of preset packs. As Lightroom Classic's Import Develop Profiles and Presets does, a preset import (chosen files or a folder) also imports the look profiles (`crs:PresetType="Look"` XMPs) among them into the profile library, as **Import profiles…** would, since packs ship them beside the presets that use them; the status line counts them ("Imported 1 preset · 1 profile"), and the presets that name them are available at once.
 
 User library: `xmp-presets` in the data directory: `$RAWMAKASE_DATA_DIR` when set, else `~/Library/Application Support/RAWmakase` on macOS, `%APPDATA%\RAWmakase` on Windows and `$XDG_DATA_HOME/rawmakase` (default `~/.local/share/rawmakase`) elsewhere. Presets in `$XDG_DATA_HOME/rawmakase/xmp-presets` are read on every platform too. Original XMP files remain unchanged. Favorites are stored separately in the application data directory. The supplied archive contains 926 XMP files: 921 presets/curves and five application preference/cache files excluded from the browser. No Adobe presets or profiles are bundled with RAWmakase; its own built-in presets are described below.
 
@@ -13,6 +13,29 @@ The Presets panel shows its presets in **Grid** view by default, as Lightroom (d
 A tile is what a click would give: the preset applied over the current edit with `presets::apply_to_photo`, its Auto settings measured on the decoded photo, rendered by `develop::thumbnails::ThumbnailRenderer`. That renders from a reduced copy of the photo, 1024 pixels long, made once per decode (highlights recovered first, marked as a reduced image so sharpening, grain, noise reduction and Texture are sized as on the photo), with its own CPU renderer, so tiles never take the main view's caches or its GPU. Remove Chromatic Aberration is always measured on the photo, not the copy. AI Denoise isn't applied, an HDR edit's tile is its SDR rendition, and Upright that needs analysing renders without it.
 
 Only the tiles on screen, and a row above and below, are rendered, so a library of a thousand presets costs what its visible tiles cost. They render on a worker of their own (two background-priority threads for the pixels) only while the main view isn't rendering and nothing that changes every tile has changed for 0.3 s. A new decode (the full-size image after the draft), an edit, the profiles, the monitor profile or the preset library read again renders every tile again; until each lands, the one before stays on screen. Scrolling cancels the tiles scrolled away and renders the ones now shown. A resized panel shows its tiles scaled until it has kept its size for 0.3 s. Tiles are kept for the open photo, up to 64 MB (about 190 at 290 pixels), least recently drawn first out, and nothing is kept on disk.
+
+## Importing presets and looks from other apps
+
+**Import Presets…** accepts Lightroom XMP and legacy Develop templates, Capture
+One styles and style packs, ICC/ICM looks, Cube, HaldCLUT PNG, SPI3D, uniformly
+spaced 3DL, and ZIP packs. Use **Import Folder…** for a Photomator `.adjustments`
+collection, or select a ZIP containing its collection directory. Selecting a DNG
+individually copies reusable Develop controls from its embedded XMP. Folder
+imports pass over DNG photos and unrelated PNGs. Legacy templates are read as
+settings data. RAWmakase does not run their Lua code.
+
+LUT and ICC inputs become creative looks in the profile library and named presets
+that reference them. Identical tables share one profile, so two presets can use
+one look and still have different names, groups or grain. Generic RGB-table looks
+also apply to JPEG, TIFF, and other rendered photos over their embedded profile.
+Preset import interprets LUT values in sRGB. Use **Import LUTs…** in the profile
+library when a Cube or HaldCLUT was made for a different color space.
+
+Capture One and Photomator grain import as RAWmakase grain controls. Capture One
+ICC tables are sampled as sRGB looks, without Capture One's RAW calibration or
+base curve. Photomator collections use the embedded LUT and its amount where
+present. The import summary identifies approximations and skipped settings.
+The importer processes readable siblings even when a file fails.
 
 ## Built-in presets
 

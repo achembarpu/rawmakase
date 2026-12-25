@@ -481,6 +481,12 @@ impl LookFile {
         super::look_source::register(self.source.clone(), true);
         Ok(p)
     }
+    pub(super) fn fits_rendered(&self) -> bool {
+        matches!(self.base, LookBase::Any)
+            && self.restriction.is_empty()
+            && self.look.rgb().is_some()
+    }
+
     /// Composes this look over a rendered file's `Embedded` profile, ignoring its
     /// RAW base-profile name so rendered files (JPEG/PNG/WebP) can preview film looks.
     pub(super) fn compose_over_embedded(&self, base: &CameraProfile) -> Result<CameraProfile> {

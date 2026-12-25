@@ -211,6 +211,22 @@ pub(super) fn read(bytes: &[u8], format: Format) -> Result<Lut> {
     }
 }
 
+pub(super) fn sampled(size: usize, domain: [[f32; 3]; 2], samples: Vec<[f32; 3]>) -> Result<Lut> {
+    ensure!(
+        (2..=128).contains(&size) && samples.len() == size.pow(3),
+        "Invalid LUT grid"
+    );
+    ensure!(
+        samples.iter().flatten().all(|v| v.is_finite()),
+        "Invalid LUT samples"
+    );
+    Ok(Lut {
+        cube: Cube::Three(super::cube::Lut3d::from_nodes(size, samples).with_domain(domain)?),
+        format: Format::Cube,
+        title: None,
+    })
+}
+
 impl Lut {
     /// Whether the LUT converts, without measuring how faithfully (which costs more
     /// than the conversion for a large table).

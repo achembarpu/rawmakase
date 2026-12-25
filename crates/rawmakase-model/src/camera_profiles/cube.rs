@@ -339,6 +339,18 @@ impl Lut3d {
         }
     }
 
+    pub(super) fn with_domain(mut self, [min, max]: [[f32; 3]; 2]) -> Result<Self> {
+        ensure!(
+            min.iter()
+                .zip(max)
+                .all(|(&lo, hi)| lo.is_finite() && hi.is_finite() && hi > lo),
+            "Invalid LUT domain"
+        );
+        self.domain_min = min;
+        self.domain_max = max;
+        Ok(self)
+    }
+
     /// The cube's divisions per side.
     pub(super) fn size(&self) -> usize {
         self.size
