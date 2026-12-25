@@ -159,13 +159,8 @@ fn profile_import_keeps_only_the_unchanged_current_thumbnail(import: ProfileImpo
         match import {
             ProfileImport::Manual => editor.imported(
                 Summary {
-                    kind: ImportKind::CameraProfiles,
                     imported: 1,
-                    profiles: 0,
-                    already: 0,
-                    without_base: 0,
-                    failed: Vec::new(),
-                    cubes: Vec::new(),
+                    ..Summary::new(ImportKind::CameraProfiles)
                 },
                 &ctx,
             ),
