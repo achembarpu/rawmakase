@@ -34,6 +34,10 @@ egui = [
 ]
 
 [[example]]
+name = "rni_probe"
+required-features = ["egui"]
+
+[[example]]
 name = "titlebar_probe"
 required-features = ["egui"]
 
