@@ -263,3 +263,15 @@ fn spi3d_and_3dl_tables_use_the_same_red_first_grid() {
         result.lines()
     );
 }
+
+#[test]
+fn a_chosen_profile_file_is_not_installed_as_a_presets_side_effect() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (to, library) = libraries(&tmp.path().join("data"));
+    let path = tmp.path().join("Camera.dcp");
+    std::fs::write(&path, b"dcp fixture").unwrap();
+    let result = import(ImportKind::Presets, &[path], &to, &library, &|_| {});
+    assert_eq!(result.imported, 0);
+    assert_eq!(result.failed[0].1, "Unsupported preset format");
+    assert!(!to.profiles.exists());
+}

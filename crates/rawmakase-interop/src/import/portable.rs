@@ -350,15 +350,17 @@ pub(super) fn preset(
             profiles,
             LutSpace::Srgb,
         )?)
-    } else if style.is_none() {
+    } else if matches!(ext.as_str(), "cube" | "png") {
         Some(
             camera_profiles::import_into_dir(std::slice::from_ref(path), profiles, LutSpace::Srgb)?
                 .into_iter()
                 .next()
                 .context("No LUT was imported")?,
         )
-    } else {
+    } else if style.is_some() {
         None
+    } else {
+        anyhow::bail!("Unsupported preset format");
     };
     let mut notes = Vec::new();
     if icc.is_some() {
