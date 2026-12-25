@@ -583,14 +583,26 @@ fn import_presets(
         .collect();
     let mut looks = Vec::new();
     let mut sources = Vec::new();
-    let staging = tempfile::tempdir();
+    let mut staging = None;
     let mut budget = portable::ARCHIVE_BYTES;
     for (index, file) in found.iter().enumerate() {
         if matches!(
             portable::extension(&file.path).as_str(),
             "zip" | "costylepack"
         ) {
-            match &staging {
+            let staging = staging.get_or_insert_with(|| {
+                // Keep archive input outside the searchable preset library, under
+                // the data folder supplied by the caller.
+                let parent = root
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new("."));
+                std::fs::create_dir_all(parent)?;
+                tempfile::Builder::new()
+                    .prefix(".rawmakase-preset-")
+                    .tempdir_in(parent)
+            });
+            match staging {
                 Ok(staging) => {
                     let folder = staging.path().join(index.to_string());
                     let members = portable::expand(file, &folder, &mut budget, &mut summary);
